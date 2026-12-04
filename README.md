@@ -82,7 +82,10 @@ ovpull <link> ./papers --no-launcher   # ...or leave the project exactly as it c
 ```
 
 Destination defaults: git route → `./<project-id>`, zip route → the current
-directory (it writes `<Title>.zip` and extracts it into `<Title>/`).
+directory (it writes `<Title>.zip` and extracts it into `<Title>/`). `<Title>` is
+the project name with Overleaf's ` - Overleaf, Online LaTeX Editor` tail removed,
+percent-escapes decoded (`%20` → space) and capped at 60 characters, cut on a word
+boundary — so a long thesis title does not turn into a 120-character folder.
 
 ## The token (git route only)
 
@@ -203,6 +206,11 @@ proving a bare non-fast-forward push *is* refused, and refusal on a dirty tree.
 ## Limits, honestly
 
 * One-shot for the zip route: it re-downloads, it does not merge.
+* Long names inside the archive are shortened to fit (a component over 160 chars,
+  a relative path over 220), the extension is kept, and the pull reports
+  `renamed: N` instead of failing half-way. Contents are never touched — but a
+  shortened `.tex` name no longer matches the `\input{}`/`\includegraphics{}`
+  that pointed at it, so check `renamed` before you compile.
 * The zip route needs Playwright (or a working headless Chrome/Edge).
 * `--update`/`--push` refuse to run on a dirty working tree instead of guessing.
 * A diverged history is reconciled with a **merge** commit, which is still a

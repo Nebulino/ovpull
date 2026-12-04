@@ -354,6 +354,57 @@ os.environ["OVPULL_PYTHON"] = "/opt/forced/python"
 check("OVPULL_PYTHON wins over detection", ovpull.python_with_playwright() == "/opt/forced/python")
 del os.environ["OVPULL_PYTHON"]
 
+print("\n== names: short, clean and extractable ==")
+check("title suffix dropped",
+      ovpull.slugify("Tesi di Laurea - Overleaf, Online LaTeX Editor") == "Tesi-di-Laurea",
+      ovpull.slugify("Tesi di Laurea - Overleaf, Online LaTeX Editor"))
+check("older suffix dropped too",
+      ovpull.slugify("Paper - Online LaTeX Editor Overleaf") == "Paper",
+      ovpull.slugify("Paper - Online LaTeX Editor Overleaf"))
+check("percent-encoded label decoded",
+      ovpull.slugify("Il%20mio%20progetto") == "Il-mio-progetto",
+      ovpull.slugify("Il%20mio%20progetto"))
+long_title = "Analisi e ottimizzazione delle prestazioni di un sistema distribuito " * 3
+slug = ovpull.slugify(long_title)
+check("long title capped", len(slug) <= ovpull.NAME_LIMIT, f"{len(slug)}: {slug}")
+check("no dangling separator", not slug.endswith(("-", ".", "_")), slug)
+check("emoji-only title still yields a name",
+      ovpull.slugify("\U0001F40E") == "overleaf-project", ovpull.slugify("\U0001F40E"))
+check("component keeps its extension",
+      ovpull.fit_component("a" * 300 + ".tex", 40).endswith(".tex"),
+      ovpull.fit_component("a" * 300 + ".tex", 40))
+check("a normal path is left alone",
+      ovpull.fit_path("sections/intro.tex") == "sections/intro.tex",
+      ovpull.fit_path("sections/intro.tex"))
+
+print("\n== zip route: a long name is shortened, never fatal ==")
+zpath = tmp / "longnames.zip"
+long_file = "capitolo-" + "molto-lungo-" * 20 + ".tex"          # over 255 bytes alone
+long_dir = "sezione-" + "interminabile-" * 12
+with zipfile.ZipFile(zpath, "w") as zf:
+    zf.writestr("main.tex", "\\documentclass{article}")
+    zf.writestr(f"{long_dir}/{long_file}", "\\section{x}")
+    zf.writestr("../escape.txt", "nope")
+res = ovpull.write_zip({"name": ovpull.slugify("Tesi " + "x" * 200), "title": "Tesi",
+                        "project_id": PID, "size": zpath.stat().st_size,
+                        "body": zpath.read_bytes()}, tmp / "longout")
+root = Path(res["dest"])
+files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+check("every member extracted", res["files"] == 2, str(res))
+check("the long name was shortened", res.get("renamed") == 1, str(res.get("_renamed_map")))
+check("no component over the limit",
+      all(len(part) <= ovpull.COMPONENT_LIMIT for f in files for part in f.split("/")),
+      str(files))
+check("no path over the budget",
+      all(len(f) <= ovpull.PATH_LIMIT for f in files), str(files))
+check("nothing escapes the pull folder",
+      not (tmp / "longout" / "escape.txt").exists()
+      and not (tmp / "escape.txt").exists() and res.get("skipped") == 1, str(files))
+check("contents survive the rename",
+      "\\documentclass{article}" in (root / "main.tex").read_text(encoding="utf-8")
+      and any(f.endswith(".tex") and "/" in f for f in files), str(files))
+check("folder name capped", len(root.name) <= ovpull.NAME_LIMIT, root.name)
+
 print("\n== zip route (real Overleaf read link, needs network) ==")
 if os.environ.get("OVPULL_TEST_ZIP") == "1":
     out = tmp / "zipout"

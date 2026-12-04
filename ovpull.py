@@ -43,6 +43,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote
 
 PID_RE = re.compile(r"[0-9a-f]{24}")
 READ_RE = re.compile(r"overleaf\.[a-z.]+/read/([A-Za-z0-9._~-]{4,})", re.I)
@@ -309,9 +310,90 @@ def python_with_playwright() -> str | None:
     return None
 
 
-def slugify(text: str) -> str:
-    s = re.sub(r"[^\w.\- ]+", "", text, flags=re.UNICODE).strip()
-    return re.sub(r"\s+", "-", s) or "overleaf-project"
+# --------------------------------------------------------------------------
+# names: everything we write stays short enough for any filesystem
+# --------------------------------------------------------------------------
+
+NAME_LIMIT = 60                 # base name of the folder and the .zip we create
+COMPONENT_LIMIT = 160           # one component of a path inside the pulled tree
+PATH_LIMIT = 220                # a member's relative path inside the pulled tree
+
+# Overleaf appends its own name to the tab title and to the download name, so a
+# project called "Tesi" arrives as "Tesi - Overleaf, Online LaTeX Editor". The
+# wording changed over time, so both spellings are matched - leaving this on the
+# name is what made pulled folders long.
+TITLE_SUFFIX = re.compile(
+    r"\s*[-\u2013\u2014]\s*(?:Overleaf(?:,\s*Online LaTeX Editor)?"
+    r"|Online LaTeX Editor Overleaf)\s*$", re.IGNORECASE)
+GENERIC_TITLES = {"Overleaf", "Online LaTeX Editor Overleaf"}
+
+
+def strip_title_noise(text: str) -> str:
+    """Drop the ` - Overleaf, Online LaTeX Editor` tail Overleaf appends."""
+    return TITLE_SUFFIX.sub("", (text or "").strip()).strip()
+
+
+def slugify(text: str, limit: int = NAME_LIMIT) -> str:
+    """A filesystem-safe base name: percent-decoded, suffix-free, length-capped."""
+    s = strip_title_noise(unquote(text or ""))
+    s = re.sub(r"[^\w.\- ]+", "", s, flags=re.UNICODE).strip()
+    s = re.sub(r"\s+", "-", s).strip("-._")
+    if len(s) > limit:                      # cut on a word boundary, never mid-word
+        cut = s[:limit].rstrip("-._")
+        if "-" in cut:
+            cut = cut.rsplit("-", 1)[0].rstrip("-._") or s[:limit].rstrip("-._")
+        s = cut
+    return s or "overleaf-project"
+
+
+def fit_component(name: str, room: int) -> str:
+    """Shrink one path component to `room` chars, keeping its extension."""
+    if len(name) <= room:
+        return name
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not 0 < len(ext) <= 12:   # no useful extension: hard cut
+        stem, ext = name, ""
+    keep = max(8, room - (len(ext) + 1 if ext else 0))
+    return f"{stem[:keep].rstrip('-._ ')}{'.' + ext if ext else ''}"
+
+
+def fit_path(name: str, room: int = PATH_LIMIT) -> str:
+    """Keep a .zip member within `room` chars - the file name first, then the
+    folders, innermost out. Overleaf projects with very long names otherwise
+    fail to extract: a component over 255 bytes is refused on macOS and the
+    whole path over 260 chars is refused on Windows."""
+    parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
+    if not parts:
+        return ""
+    parts = [fit_component(p, COMPONENT_LIMIT) for p in parts]
+    if len("/".join(parts)) <= room:
+        return "/".join(parts)
+    parts[-1] = fit_component(parts[-1], 48)
+    for i in range(len(parts) - 2, -1, -1):
+        if len("/".join(parts)) <= room:
+            break
+        parts[i] = fit_component(parts[i], 24)
+    joined = "/".join(parts)
+    if len(joined) > room:                  # pathological: cut what is left, at the tail
+        head = "/".join(parts[:-1])
+        room_left = max(8, room - (len(head) + 1))
+        parts[-1] = fit_component(parts[-1], room_left)
+    return "/".join(parts)
+
+
+def unique_member(rel: str, seen: set) -> str:
+    """Two members can shorten onto the same name - keep both."""
+    if rel not in seen:
+        seen.add(rel)
+        return rel
+    p = Path(rel)
+    parent = "" if p.parent.as_posix() == "." else f"{p.parent.as_posix()}/"
+    n = 2
+    while f"{parent}{p.stem}-{n}{p.suffix}" in seen:
+        n += 1
+    rel = f"{parent}{p.stem}-{n}{p.suffix}"
+    seen.add(rel)
+    return rel
 
 
 def fetch_zip(link: str) -> dict:
@@ -379,11 +461,11 @@ def fetch_zip(link: str) -> dict:
                 if label.lower().endswith(".zip"):
                     label = label[:-4]
             for _ in range(10):                          # the tab carries the name a beat later
+                label = strip_title_noise(unquote(label))
                 if label:
                     break
-                candidate = re.sub(r"\s*-\s*Online LaTeX Editor Overleaf\s*$", "",
-                                   page.title() or "").strip()
-                if candidate and candidate not in ("Overleaf", "Online LaTeX Editor Overleaf"):
+                candidate = strip_title_noise(page.title() or "")
+                if candidate and candidate not in GENERIC_TITLES:
                     label = candidate
                     break
                 page.wait_for_timeout(1000)
@@ -405,12 +487,36 @@ def write_zip(payload: dict, dest_root: Path) -> dict:
     archive.write_bytes(payload["body"])
     target = dest_root / name
     target.mkdir(parents=True, exist_ok=True)
+    written: list[str] = []
+    renamed: dict[str, str] = {}
+    skipped: list[str] = []
+    seen: set[str] = set()
     with zipfile.ZipFile(archive) as zf:
         members = [m for m in zf.namelist() if not m.endswith("/")]
-        zf.extractall(target)
-    return {"route": "zip", "dest": str(target), "zip": str(archive),
-            "title": payload["title"], "project_id": payload["project_id"],
-            "files": len(members), "size": payload["size"]}
+        for member in members:
+            raw = member.replace("\\", "/")
+            if raw.startswith("/") or ".." in Path(raw).parts:
+                skipped.append(member)               # never write outside the folder
+                continue
+            rel = fit_path(raw) or Path(raw).name
+            rel = unique_member(rel, seen)
+            if rel != raw:
+                renamed[raw] = rel
+            out = target / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(member) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst)         # one member at a time, so a long
+            written.append(rel)                      # name cannot sink the whole pull
+    result = {"route": "zip", "dest": str(target), "zip": str(archive),
+              "title": payload["title"], "project_id": payload["project_id"],
+              "files": len(written), "size": payload["size"]}
+    if renamed:
+        result["renamed"] = len(renamed)
+        result["_renamed_map"] = renamed             # detailed, kept out of --json
+    if skipped:
+        result["skipped"] = len(skipped)
+        result["_skipped"] = skipped
+    return result
 
 
 def zip_route(link: str, dest_root: Path) -> dict:
