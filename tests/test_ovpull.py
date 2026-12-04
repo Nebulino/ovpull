@@ -140,6 +140,29 @@ check("diverged histories merge and push (fast-forward for Overleaf)",
       and subprocess.run(["git", "-C", str(origin), "merge-base", "--is-ancestor",
                           coauthor2, new_remote]).returncode == 0, st)
 
+# 4b. the merge message must not need a Unix-only call: Windows has no os.uname
+seed_sync()
+write(seed / "extra2.tex", "co-author v3\n")
+git("-C", str(seed), "add", ".")
+git("-C", str(seed), "-c", "user.email=a@b.c", "-c", "user.name=seed",
+    "commit", "-qm", "Overleaf: third edit")
+git("-C", str(seed), "push", "-q", "origin", "master")
+write(dest / "mine3.tex", "even more local work\n")
+git("-C", str(dest), "add", ".")
+git("-C", str(dest), "-c", "user.email=m@x.y", "-c", "user.name=me",
+    "commit", "-qm", "local work 3")
+saved_uname = getattr(os, "uname", None)
+if saved_uname is not None:
+    del os.uname                                  # what Windows looks like
+try:
+    with ovpull.Creds(None) as env:
+        st = ovpull.git_pull(dest, PID, "master", "git", env, push=True)
+    check("merging does not need os.uname (Windows has none)",
+          st["action"] == "merged-and-pushed", str(st))
+finally:
+    if saved_uname is not None:
+        os.uname = saved_uname
+
 # 5. sanity: a plain non-fast-forward push is indeed refused by the fake Overleaf
 seed_sync()
 write(seed / "x.tex", "x\n")

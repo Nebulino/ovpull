@@ -38,6 +38,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -47,7 +48,7 @@ from urllib.parse import unquote
 
 # Single source of truth for the version: pyproject reads it at build time and
 # the test suite fails if CHANGELOG.md disagrees. Bump it with the changelog.
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 PID_RE = re.compile(r"[0-9a-f]{24}")
 READ_RE = re.compile(r"overleaf\.[a-z.]+/read/([A-Za-z0-9._~-]{4,})", re.I)
@@ -305,7 +306,7 @@ def git_pull(dest: Path, pid: str, branch: str, user: str, env: dict,
                 env=env, no_helper=bool(env))
         result["action"] = "pushed"
     else:                                                  # diverged: merge, then push
-        msg = message or f"Sync from {os.uname().nodename}"
+        msg = message or f"Sync from {socket.gethostname()}"
         merge = run_git(["-C", str(dest), "merge", "--no-edit", "-m", msg, tracking],
                         env=env, no_helper=bool(env), check=False)
         if merge.returncode != 0:

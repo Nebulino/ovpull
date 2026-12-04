@@ -10,6 +10,15 @@ disagree. Bumping a version means adding an entry here in the same commit.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-04
+
+### Fixed
+
+- `--push` on a diverged history crashed on Windows: the default merge message was
+  built from `os.uname()`, which only exists on Unix. It now uses
+  `socket.gethostname()`, and the suite deletes `os.uname` while merging to keep
+  that honest — the only Unix-only call in the file.
+
 ## [1.3.0] - 2026-12-04
 
 ### Added
