@@ -23,6 +23,14 @@ disagree. Bumping a version means adding an entry here in the same commit.
 - `SECURITY.md` (including what to do when a token leaks), an issue form and a
   pull-request template.
 
+### Fixed
+
+- `--install` on Windows with Python 3.9 crashed: `Path.write_text(newline=)` only
+  exists from 3.10, so creating the `.cmd` shim raised `TypeError`. Caught by the
+  new windows + py3.9 CI job.
+- A failed merge reported "merge conflicts" whatever the reason; the error now
+  carries git's own stderr, and only real conflicts get the conflict wording.
+
 ### Changed
 
 - The distribution carries the launcher scripts now: `share/ovpull/launchers` in the
