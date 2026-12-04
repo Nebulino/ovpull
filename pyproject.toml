@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ovpull"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Pull an Overleaf project from a share link: git sync with a token, or an anonymous .zip fallback."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -31,3 +31,7 @@ browser = ["playwright>=1.40"]
 
 [tool.setuptools]
 py-modules = ["ovpull"]
+
+[tool.setuptools.dynamic]
+# one version, in the module: no second copy to forget
+version = { attr = "ovpull.__version__" }

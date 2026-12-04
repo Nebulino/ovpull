@@ -396,6 +396,69 @@ if saved_base is None:
 else:
     os.environ["OVPULL_GIT_BASE"] = saved_base
 
+print("\n== windows long paths ==")
+lp = ovpull.long_paths_status()
+if os.name == "nt":
+    check("status reads the registry",
+          lp["supported"] is True and lp["enabled"] in (True, False), str(lp))
+else:
+    check("status says this system has no such limit",
+          lp["supported"] is False and lp["enabled"] is None
+          and "no 260-character limit" in lp["note"], str(lp))
+    refused = False
+    try:
+        ovpull.set_long_paths(True)
+    except ovpull.OvError:
+        refused = True
+    check("setting it off Windows refuses instead of lying", refused)
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf):
+        code = ovpull.main(["--long-paths"])
+except SystemExit as exc:
+    code = exc.code
+check("--long-paths needs no link and exits 0", code == 0, str(code))
+check("--long-paths prints the platform", "platform:" in buf.getvalue(), buf.getvalue()[:80])
+err = io.StringIO()
+try:
+    with contextlib.redirect_stderr(err):
+        code = ovpull.main(["--long-paths-on"])
+except SystemExit as exc:
+    code = exc.code
+if os.name == "nt":
+    check("--long-paths-on is wired on Windows", code in (0, 2), str(code))
+else:
+    check("--long-paths-on refuses off Windows",
+          code == 2 and "Windows limit" in err.getvalue(), f"{code}: {err.getvalue()[:70]}")
+err2 = io.StringIO()
+try:
+    with contextlib.redirect_stderr(err2):
+        code = ovpull.main(["--long-paths-on", "--long-paths-off"])
+except SystemExit as exc:
+    code = exc.code
+check("both setters at once is refused",
+      code == 2 and "pick one" in err2.getvalue(), f"{code}: {err2.getvalue()[:60]}")
+
+print("\n== version and changelog stay in step ==")
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf):
+        ovpull.main(["--version"])
+except SystemExit as exc:
+    check("--version exits 0", exc.code == 0, str(exc.code))
+printed = buf.getvalue().strip()
+check("--version prints the module version",
+      printed == f"ovpull {ovpull.__version__}", printed)
+changelog = (HERE / "CHANGELOG.md").read_text(encoding="utf-8")
+versions = re.findall(r"^## \[(\d+\.\d+\.\d+)\]", changelog, re.MULTILINE)
+check("the changelog has version headings", bool(versions), changelog[:40])
+check("the newest changelog entry is the module version",
+      bool(versions) and versions[0] == ovpull.__version__,
+      f"{versions[:2]} vs {ovpull.__version__}")
+pyproject = (HERE / "pyproject.toml").read_text(encoding="utf-8")
+check("pyproject reads the version from the module",
+      'dynamic = ["version"]' in pyproject and 'version = { attr = "ovpull.__version__" }' in pyproject)
+
 print("\n== token: a bare file or an .env ==")
 saved_tok = os.environ.pop("OVERLEAF_GIT_TOKEN", None)
 tok = tmp / "tok"

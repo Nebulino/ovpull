@@ -119,6 +119,9 @@ ovpull <same link> ./paper --push -m "Sync my edits"
 ovpull <read link> --zip --json
 ovpull <project link> --print-url
 
+# version
+ovpull --version
+
 # the Claude double-click launchers land in the pulled project by default
 ovpull <link> ./papers
 ovpull <link> ./papers --no-launcher   # ...or leave the project exactly as it came
@@ -253,6 +256,28 @@ proving a bare non-fast-forward push *is* refused, and refusal on a dirty tree.
 | `OVPULL_GIT_BASE` | git host (default `https://git.overleaf.com`; set it for on-premises Overleaf) |
 | `OVPULL_WEB_BASE` | web host (default `https://www.overleaf.com`) |
 | `OVERLEAF_GIT_USER` | git username, default `git` |
+
+## Windows and the 260-character path limit
+
+Windows refuses any path longer than 260 characters unless the machine lifts that
+limit. `ovpull` keeps the names it invents short, but a deep destination folder
+plus a deep project still adds up, so the limit can be switched off deliberately:
+
+```sh
+ovpull --long-paths        # report: the OS value, and git's core.longpaths
+ovpull --long-paths-on     # lift it, and set git's core.longpaths true
+ovpull --long-paths-off    # put the 260-character limit back
+```
+
+`--long-paths-on` changes a machine-wide value
+(`HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled`), so it needs
+elevation: if the current shell is not elevated, Windows shows a UAC prompt and
+declining it changes nothing — the run then fails with the `reg add` command you
+can run yourself. The value is read back before anything reports success, and
+programs that are already running keep the old limit until they restart.
+
+On macOS and Linux there is no such limit: `--long-paths` says so, and the two
+setters refuse instead of pretending to work.
 
 ## Limits, honestly
 

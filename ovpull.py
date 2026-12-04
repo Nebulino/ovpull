@@ -45,6 +45,10 @@ import zipfile
 from pathlib import Path
 from urllib.parse import unquote
 
+# Single source of truth for the version: pyproject reads it at build time and
+# the test suite fails if CHANGELOG.md disagrees. Bump it with the changelog.
+__version__ = "1.3.0"
+
 PID_RE = re.compile(r"[0-9a-f]{24}")
 READ_RE = re.compile(r"overleaf\.[a-z.]+/read/([A-Za-z0-9._~-]{4,})", re.I)
 PROJECT_RE = re.compile(r"(?:overleaf\.[a-z.]+/project/|git\.overleaf\.[a-z.]+/)([0-9a-f]{24})", re.I)
@@ -894,6 +898,96 @@ def uninstall_command(directory: Path | None = None) -> dict:
 
 
 # --------------------------------------------------------------------------
+# windows: the 260-character path limit, and switching it off
+# --------------------------------------------------------------------------
+
+LONG_PATH_KEY = r"SYSTEM\CurrentControlSet\Control\FileSystem"
+LONG_PATH_VALUE = "LongPathsEnabled"
+
+
+def _winreg():
+    import winreg                                  # noqa: PLC0415 - Windows only
+    return winreg
+
+
+def git_long_paths() -> str:
+    """Is git told to accept long paths? (`core.longpaths`, user level.)"""
+    p = run_git(["config", "--global", "--get", "core.longpaths"], check=False)
+    return p.stdout.strip() or "unset"
+
+
+def long_paths_status() -> dict:
+    """Whether the OS still refuses paths over 260 characters. Only Windows does:
+    macOS and Linux have no such limit, and there is nothing to switch there."""
+    if os.name != "nt":
+        limit = "PATH_MAX 1024" if sys.platform == "darwin" else "PATH_MAX 4096"
+        return {"platform": sys.platform, "supported": False, "enabled": None,
+                "note": f"no 260-character limit to lift on this system ({limit})"}
+    wr = _winreg()
+    try:
+        with wr.OpenKey(wr.HKEY_LOCAL_MACHINE, LONG_PATH_KEY) as key:
+            value, _ = wr.QueryValueEx(key, LONG_PATH_VALUE)
+        enabled = bool(value)
+        note = "" if enabled else "processes still refuse paths over 260 characters"
+    except FileNotFoundError:
+        enabled = False
+        note = "the value is absent, which Windows treats as off"
+    except OSError as exc:
+        enabled = None
+        note = f"could not read the value: {exc}"
+    return {"platform": "windows", "supported": True, "enabled": enabled,
+            "git_longpaths": git_long_paths(), "note": note}
+
+
+def _elevate_long_paths(value: int) -> None:
+    """Change the machine-wide value with the user's consent: Windows shows a UAC
+    prompt, and declining it is a clear no - we then fail instead of pretending."""
+    args = (f'add "HKLM\\{LONG_PATH_KEY}" /v {LONG_PATH_VALUE} '
+            f'/t REG_DWORD /d {value} /f')
+    p = subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         f"Start-Process reg.exe -Verb RunAs -Wait -ArgumentList '{args}'"],
+        capture_output=True, text=True)
+    if p.returncode != 0:
+        raise OvError(
+            "Windows did not allow the change (the UAC prompt was declined, or it failed).\n"
+            f"  Run this in an elevated terminal instead:\n"
+            f"    reg add \"HKLM\\{LONG_PATH_KEY}\" /v {LONG_PATH_VALUE} /t REG_DWORD /d {value} /f")
+
+
+def set_long_paths(enabled: bool) -> dict:
+    """Lift (or restore) the 260-character limit for this machine, and tell git."""
+    if os.name != "nt":
+        raise OvError("long paths are a Windows limit (260 characters) - nothing to switch "
+                      "on this system")
+    wr = _winreg()
+    value = 1 if enabled else 0
+    elevated = False
+    try:
+        with wr.OpenKey(wr.HKEY_LOCAL_MACHINE, LONG_PATH_KEY, 0, wr.KEY_SET_VALUE) as key:
+            wr.SetValueEx(key, LONG_PATH_VALUE, 0, wr.REG_DWORD, value)
+    except PermissionError:
+        _elevate_long_paths(value)
+        elevated = True
+
+    state = long_paths_status()
+    if state["enabled"] is not enabled:            # never claim a change that did not land
+        raise OvError(f"the registry still reports LongPathsEnabled={state['enabled']}: "
+                      "no change was applied")
+
+    git_state = "unchanged"
+    try:                                           # git keeps its own switch
+        run_git(["config", "--global", "core.longpaths", "true" if enabled else "false"])
+        git_state = "true" if enabled else "false"
+    except OvError:
+        git_state = "could not be set (is git installed?)"
+
+    return {"platform": "windows", "supported": True, "enabled": enabled,
+            "git_longpaths": git_state, "elevated": elevated,
+            "note": "already-running programs keep the old limit until they restart"}
+
+
+# --------------------------------------------------------------------------
 # cli
 # --------------------------------------------------------------------------
 
@@ -929,6 +1023,12 @@ def main(argv=None) -> int:
     ap.add_argument("--install", action="store_true",
                     help="put `ovpull` on PATH so it runs from any directory")
     ap.add_argument("--uninstall", action="store_true", help="remove it again")
+    ap.add_argument("--long-paths", action="store_true",
+                    help="report whether this system still refuses paths over 260 characters")
+    ap.add_argument("--long-paths-on", action="store_true",
+                    help="lift that limit (Windows only; needs elevation, so expect a UAC prompt)")
+    ap.add_argument("--long-paths-off", action="store_true",
+                    help="put the 260-character limit back (Windows only)")
     ap.add_argument("--bin-dir", default=None,
                     help="where to install (default: ~/.local/bin, or "
                          "%%USERPROFILE%%\\.local\\bin on Windows)")
@@ -936,6 +1036,7 @@ def main(argv=None) -> int:
                     help="replace a file already sitting at that path")
     ap.add_argument("--print-url", action="store_true", help="print the git URL (no token) and exit")
     ap.add_argument("--json", action="store_true", help="machine-readable summary")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("-q", "--quiet", action="store_true")
     args = ap.parse_args(argv)
 
@@ -953,6 +1054,14 @@ def main(argv=None) -> int:
 
     try:
         where = Path(args.bin_dir).expanduser() if args.bin_dir else None
+        if args.long_paths_on and args.long_paths_off:
+            raise OvError("pick one: --long-paths-on or --long-paths-off")
+        if args.long_paths_on or args.long_paths_off:
+            emit(set_long_paths(args.long_paths_on))
+            return 0
+        if args.long_paths:
+            emit(long_paths_status())
+            return 0
         if args.install or args.uninstall:
             result = (install_command(where, overwrite=args.overwrite) if args.install
                       else uninstall_command(where))
