@@ -20,11 +20,17 @@ disagree. Bumping a version means adding an entry here in the same commit.
 - `.github/workflows/release.yml`: tag `vX.Y.Z` publishes to PyPI over OIDC from the
   `pypi` environment with no API token, tag `vX.Y.ZrcN` goes to TestPyPI as a
   rehearsal, and the build refuses a tag that does not match `__version__`.
-- `SECURITY.md` (including what to do when a token leaks), an issue form and a
-  pull-request template.
+- `SECURITY.md` (including what to do when a token leaks), `CONTRIBUTING.md`, a
+  Code of Conduct, an issue form and a pull-request template.
+- `ruff` and `mypy` configured in `pyproject.toml`, with a `lint` job; a `coverage`
+  job measuring the module (`--source=ovpull`) with a floor at 65%, currently 70%.
+- Dependabot for GitHub Actions and pip, monthly.
 
 ### Fixed
 
+- `fetch_zip()` could reach `match.group(1)` with `match` still `None` when the page
+  loaded but its URL carried no project id, ending in `AttributeError`. It now raises
+  a clear `OvError`; found by `mypy`.
 - `--install` on Windows with Python 3.9 crashed: `Path.write_text(newline=)` only
   exists from 3.10, so creating the `.cmd` shim raised `TypeError`. Caught by the
   new windows + py3.9 CI job.

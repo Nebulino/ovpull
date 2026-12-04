@@ -318,11 +318,14 @@ try:
     check("--install stages the launcher scripts", info["launchers"] == str(staged)
           and (staged / "launch-claude.sh").exists(), info)
     saved_file = ovpull.__file__
+    saved_bundled = ovpull.bundled_launchers
     ovpull.__file__ = str(tmp / "elsewhere" / "ovpull.py")   # pretend no launchers next to us
+    ovpull.bundled_launchers = lambda *a, **k: None          # and none inside an installed package
     try:
         found = ovpull.launcher_source()
     finally:
         ovpull.__file__ = saved_file
+        ovpull.bundled_launchers = saved_bundled
     check("they are found with no launchers next to the script", Path(found) == staged, found)
 finally:
     os.environ.pop("OVPULL_DATA_DIR", None)

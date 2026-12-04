@@ -1,5 +1,10 @@
 # ovpull
 
+[![ci](https://github.com/Nebulino/ovpull/actions/workflows/ci.yml/badge.svg)](https://github.com/Nebulino/ovpull/actions/workflows/ci.yml)
+[![pypi](https://img.shields.io/pypi/v/ovpull.svg)](https://pypi.org/project/ovpull/)
+[![python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue.svg)](pyproject.toml)
+[![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 Pull an Overleaf project down from a link — one command, two routes.
 
 ```

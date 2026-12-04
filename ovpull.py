@@ -117,7 +117,7 @@ def run_git(args, cwd=None, env=None, check=True, no_helper=False):
     full_env["GIT_TERMINAL_PROMPT"] = "0"
     if env:
         full_env.update(env)
-    p = subprocess.run(cmd, cwd=cwd, env=full_env, text=True, capture_output=True)
+    p = subprocess.run(cmd, cwd=cwd, env=full_env, text=True, capture_output=True, check=False)
     if check and p.returncode != 0:
         detail = (p.stderr or p.stdout).strip()
         raise OvError(f"git {' '.join(args)} failed:\n{detail}")
@@ -188,7 +188,7 @@ def remote_url(pid: str, user: str) -> str:
 
 def remotes(dest: Path) -> dict:
     p = run_git(["-C", str(dest), "remote", "-v"], check=False)
-    found = {}
+    found: dict[str, str] = {}
     for line in p.stdout.splitlines():
         parts = line.split()
         if len(parts) >= 2:
@@ -357,7 +357,7 @@ def python_with_playwright() -> str | None:
                 continue                       # that is the one that just failed
         except OSError:
             pass
-        probe = subprocess.run([exe, "-c", "import playwright"], capture_output=True)
+        probe = subprocess.run([exe, "-c", "import playwright"], capture_output=True, check=False)
         if probe.returncode == 0:
             return exe
     return None
@@ -470,7 +470,7 @@ def fetch_zip(link: str) -> dict:
         ) from exc
 
     base = web_base()
-    attempts = ({"channel": "chrome"}, {"channel": "msedge"}, {})
+    attempts: tuple[dict[str, str], ...] = ({"channel": "chrome"}, {"channel": "msedge"}, {})
     errors: list[str] = []
     with sync_playwright() as pw:
         browser = None
@@ -491,11 +491,17 @@ def fetch_zip(link: str) -> dict:
             if not match:
                 try:
                     page.wait_for_url(re.compile(rf"/project/{PID_RE.pattern}"), timeout=60_000)
-                    match = re.search(rf"/project/({PID_RE.pattern})", page.url)
-                except Exception:                          # noqa: BLE001
+                except Exception as exc:
                     raise OvError(
                         f"{link} did not resolve to a project (got {page.url}).\n"
                         "  The read link may have expired, or it needs you to sign in first."
+                    ) from exc
+                match = re.search(rf"/project/({PID_RE.pattern})", page.url)
+                if not match:
+                    raise OvError(
+                        f"{link} did not resolve to a project (got {page.url}).\n"
+                        "  The page loaded but carries no project id - a sign-in wall or an "
+                        "Overleaf change."
                     )
             pid = match.group(1)
             resp = ctx.request.get(f"{base}/project/{pid}/download/zip", timeout=180_000)
@@ -830,7 +836,7 @@ def path_hint(directory: Path) -> str:
 def _runs_python(command: list[str]) -> bool:
     try:
         probe = subprocess.run([*command, "--version"], capture_output=True, text=True,
-                               timeout=30)
+                               timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return False
     return probe.returncode == 0 and "python" in (probe.stdout + probe.stderr).lower()
@@ -934,7 +940,7 @@ LONG_PATH_VALUE = "LongPathsEnabled"
 
 
 def _winreg():
-    import winreg                                  # noqa: PLC0415 - Windows only
+    import winreg
     return winreg
 
 
@@ -975,7 +981,7 @@ def _elevate_long_paths(value: int) -> None:
     p = subprocess.run(
         ["powershell", "-NoProfile", "-Command",
          f"Start-Process reg.exe -Verb RunAs -Wait -ArgumentList '{args}'"],
-        capture_output=True, text=True)
+        capture_output=True, text=True, check=False)
     if p.returncode != 0:
         raise OvError(
             "Windows did not allow the change (the UAC prompt was declined, or it failed).\n"
