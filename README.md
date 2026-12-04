@@ -57,6 +57,49 @@ python3 ovpull.py --install --bin-dir /usr/local/bin
 If the interpreter that runs `ovpull` has no Playwright, the zip route re-runs
 itself with another Python on `PATH` that does (or with `OVPULL_PYTHON=<exe>`).
 
+## Updating an install
+
+`ovpull` is one file, and the command is only a pointer to it: a symlink in
+`~/.local/bin` on macOS/Linux, a `.cmd` shim in `%USERPROFILE%\.local\bin` on
+Windows. So updating means updating **the checkout** — there is nothing to
+reinstall, and the shim itself never needs to be rewritten.
+
+Find the checkout the command actually runs:
+
+```sh
+readlink -f "$(command -v ovpull)"        # macOS / Linux
+```
+
+```powershell
+Get-Content (Get-Command ovpull).Source   # Windows: the shim, whose last line names ovpull.py
+```
+
+Then update that folder and prove it still works:
+
+```sh
+git -C <checkout-dir> pull --ff-only
+python3 <checkout-dir>/tests/test_ovpull.py    # must end with ALL PASS
+```
+
+On Windows the first line is `git -C <checkout-dir> pull --ff-only` too, and the
+second is `python <checkout-dir>\tests\test_ovpull.py`.
+
+A fix published on GitHub is **not live** until this pull happens: the command
+keeps running whatever the checkout on that machine holds.
+
+| installed how | update with |
+|---|---|
+| `--install` (symlink or `.cmd` shim) | `git pull --ff-only` in the checkout, as above |
+| `pipx install .` | `pipx reinstall ovpull` |
+| `uv tool install .` or another package manager | reinstall it the way you installed it — a local path has no index version to upgrade to |
+| run straight as `python3 ovpull.py` | already the file you edit — nothing to do |
+
+If you moved the checkout, point the command at its new home:
+`ovpull --install --overwrite`.
+
+Updating the tool does not touch projects already on disk: to bring a project the
+new naming, pull it again (`--update` fast-forwards onto the rename commit).
+
 ## Use
 
 ```sh
