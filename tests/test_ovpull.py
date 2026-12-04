@@ -354,6 +354,33 @@ os.environ["OVPULL_PYTHON"] = "/opt/forced/python"
 check("OVPULL_PYTHON wins over detection", ovpull.python_with_playwright() == "/opt/forced/python")
 del os.environ["OVPULL_PYTHON"]
 
+print("\n== token: a bare file or an .env ==")
+saved_tok = os.environ.pop("OVERLEAF_GIT_TOKEN", None)
+tok = tmp / "tok"
+write(tok, "olp_baretoken\n")
+tok.chmod(0o600)
+check("bare token file", ovpull.read_token(tok) == "olp_baretoken", str(ovpull.read_token(tok)))
+envf = tmp / "overleaf.env"
+write(envf, "# my token\nOTHER=1\nGIT_TOKEN=olp_fromenv\n")
+envf.chmod(0o600)
+check(".env GIT_TOKEN read", ovpull.read_token(envf) == "olp_fromenv",
+      str(ovpull.read_token(envf)))
+envq = tmp / "quoted.env"
+write(envq, 'export OVERLEAF_GIT_TOKEN="olp_quoted"\n')
+envq.chmod(0o600)
+check("export + quotes", ovpull.read_token(envq) == "olp_quoted", str(ovpull.read_token(envq)))
+envn = tmp / "nokey.env"
+write(envn, "OVERLEAF_GIT_URL=https://git.overleaf.com\n")
+envn.chmod(0o600)
+check("no TOKEN key anywhere -> None", ovpull.read_token(envn) is None,
+      str(ovpull.read_token(envn)))
+os.environ["OVERLEAF_GIT_TOKEN"] = "olp_envwins"
+check("$OVERLEAF_GIT_TOKEN still wins", ovpull.read_token(envf) == "olp_envwins")
+if saved_tok is None:
+    del os.environ["OVERLEAF_GIT_TOKEN"]
+else:
+    os.environ["OVERLEAF_GIT_TOKEN"] = saved_tok
+
 print("\n== names: short, clean and extractable ==")
 check("title suffix dropped",
       ovpull.slugify("Tesi di Laurea - Overleaf, Online LaTeX Editor") == "Tesi-di-Laurea",

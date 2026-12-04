@@ -96,7 +96,11 @@ Store it so it never touches your shell history or the repo:
 mkdir -p ~/.config/ovpull && umask 077 && printf '%s\n' 'olp_XXXXXXXXXXXXXXXX' > ~/.config/ovpull/token
 ```
 
-`$OVERLEAF_GIT_TOKEN` works too and wins over the file. The token is handed to
+`$OVERLEAF_GIT_TOKEN` works too and wins over the file. `--token-file` takes
+either that bare file or an `.env`-shaped one: the first entry whose key contains
+`TOKEN` is used, quotes and a leading `export` are handled, so a downloaded
+`overleaf.env` holding `GIT_TOKEN=olp_…` works as
+`ovpull <link> --token-file ~/Downloads/overleaf.env`. The token is handed to
 git through a throw-away `GIT_ASKPASS` helper that is deleted right after, so it
 never lands in `.git/config`, in `ps`, or in a commit.
 

@@ -141,7 +141,16 @@ class Creds:
         return False
 
 
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+
 def read_token(path: Path) -> str | None:
+    """The token as a bare line, or the token entry of a .env file
+    (`GIT_TOKEN=olp_...`, `export OVERLEAF_GIT_TOKEN="olp_..."`)."""
     env_token = os.environ.get("OVERLEAF_GIT_TOKEN", "").strip()
     if env_token:
         return env_token
@@ -151,8 +160,15 @@ def read_token(path: Path) -> str | None:
             log(f"! {path} is readable by others - run: chmod 600 {path}")
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
-            if line and not line.startswith("#"):
-                return line
+            if not line or line.startswith("#"):
+                continue
+            if "=" in line:                          # an .env, not a bare token
+                key, _, value = line.partition("=")
+                key = key.strip().removeprefix("export ").strip().upper()
+                if "TOKEN" in key and _unquote(value):
+                    return _unquote(value)
+                continue                             # another setting: keep looking
+            return _unquote(line)
     return None
 
 
