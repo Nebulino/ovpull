@@ -41,6 +41,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import zipfile
 from pathlib import Path
@@ -48,7 +49,7 @@ from urllib.parse import unquote
 
 # Single source of truth for the version: pyproject reads it at build time and
 # the test suite fails if CHANGELOG.md disagrees. Bump it with the changelog.
-__version__ = "1.3.1"
+__version__ = "1.4.0"
 
 PID_RE = re.compile(r"[0-9a-f]{24}")
 READ_RE = re.compile(r"overleaf\.[a-z.]+/read/([A-Za-z0-9._~-]{4,})", re.I)
@@ -590,9 +591,26 @@ def data_dir() -> Path:
     return Path(base).expanduser() / "ovpull" / "launchers"
 
 
+def bundled_launchers(roots: list[Path] | None = None) -> Path | None:
+    """Launchers shipped inside the installed package: a wheel data-files entry
+    lands in `<prefix>/share/ovpull/launchers`. A git checkout has them in
+    `./launchers` instead, which `launcher_source` tries first."""
+    if roots is None:
+        roots = [Path(sys.prefix), Path(sys.base_prefix)]
+        data = sysconfig.get_path("data")
+        if data:
+            roots.append(Path(data))
+    for base in roots:
+        candidate = base / "share" / "ovpull" / "launchers"
+        if all((candidate / name).is_file() for name in LAUNCHER_FILES):
+            return candidate
+    return None
+
+
 def launcher_source(explicit: str | None = None) -> Path:
     """Find the launcher scripts: explicit flag, $OVPULL_LAUNCHERS, next to the
-    script (a repo clone or the symlink to it), or the copy --install staged."""
+    script (a repo clone or the symlink to it), shipped with the installed
+    package, or the copy --install staged."""
     if explicit:                                    # an explicit path must be right
         src = Path(explicit).expanduser()
         missing = [f for f in LAUNCHER_FILES if not (src / f).is_file()]
@@ -604,6 +622,9 @@ def launcher_source(explicit: str | None = None) -> Path:
     if os.environ.get("OVPULL_LAUNCHERS"):
         candidates.append(Path(os.environ["OVPULL_LAUNCHERS"]).expanduser())
     candidates.append(Path(__file__).resolve().parent / "launchers")
+    bundled = bundled_launchers()
+    if bundled:
+        candidates.append(bundled)
     candidates.append(data_dir())
     tried = []
     for src in candidates:

@@ -10,6 +10,32 @@ disagree. Bumping a version means adding an entry here in the same commit.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-04
+
+### Added
+
+- CI on GitHub Actions: `ubuntu`, `macos` and `windows` x Python 3.9, 3.12 and 3.15,
+  each running the suite, the launcher scripts (bash on POSIX, PowerShell on
+  Windows) and `build` + `twine check`.
+- `.github/workflows/release.yml`: tag `vX.Y.Z` publishes to PyPI over OIDC from the
+  `pypi` environment with no API token, tag `vX.Y.ZrcN` goes to TestPyPI as a
+  rehearsal, and the build refuses a tag that does not match `__version__`.
+- `SECURITY.md` (including what to do when a token leaks), an issue form and a
+  pull-request template.
+
+### Changed
+
+- The distribution carries the launcher scripts now: `share/ovpull/launchers` in the
+  wheel, found by `bundled_launchers()`. `pip install ovpull` and `pipx install`
+  therefore keep `--launcher` working, where before only a git clone had them.
+- Packaging metadata: SPDX `license = "MIT"` with `license-files`, `Source`,
+  `Issues` and `Changelog` URLs, classifiers from Python 3.9 to 3.15, and
+  `setuptools>=77` for PEP 639 licensing.
+- The suite is cross-platform rather than POSIX-only: the fake-interpreter
+  simulations are guarded, the `.cmd` shim is invoked through `cmd /c`, the
+  foreign-file test uses the shim's real name, and `install.sh` is skipped on
+  Windows instead of failing.
+
 ## [1.3.1] - 2026-12-04
 
 ### Fixed

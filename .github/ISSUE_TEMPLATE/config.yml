@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A leaked Overleaf token
+    url: https://github.com/Nebulino/ovpull/security/advisories/new
+    about: Report it privately, never in a public issue. Then rotate the token in Overleaf.

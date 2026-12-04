@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,19 +8,31 @@ dynamic = ["version"]
 description = "Pull an Overleaf project from a share link: git sync with a token, or an anonymous .zip fallback."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Nebulino", email = "nebulino.dev@gmail.com" }]
 keywords = ["overleaf", "latex", "git", "cli", "latexmk"]
 classifiers = [
   "Environment :: Console",
   "Intended Audience :: End Users/Desktop",
-  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Text Processing :: Markup :: LaTeX",
 ]
 
 [project.urls]
 Homepage = "https://github.com/Nebulino/ovpull"
+Source = "https://github.com/Nebulino/ovpull"
+Issues = "https://github.com/Nebulino/ovpull/issues"
+Changelog = "https://github.com/Nebulino/ovpull/blob/main/CHANGELOG.md"
 
 [project.scripts]
 ovpull = "ovpull:main"
@@ -31,6 +43,15 @@ browser = ["playwright>=1.40"]
 
 [tool.setuptools]
 py-modules = ["ovpull"]
+
+[tool.setuptools.data-files]
+# so `pip install ovpull` carries the Claude launchers too, not only a repo clone
+"share/ovpull/launchers" = [
+  "launchers/launch-claude.sh",
+  "launchers/launch-claude.command",
+  "launchers/launch-claude.ps1",
+  "launchers/launch-claude.bat",
+]
 
 [tool.setuptools.dynamic]
 # one version, in the module: no second copy to forget

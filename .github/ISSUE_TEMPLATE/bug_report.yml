@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in ovpull does not do what the README says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please **do not paste an Overleaf git token**
+        (`olp_…`), a read link, or anything from `~/.config/ovpull/token` here:
+        an issue is public. A project id (`/project/<24 hex>`) is fine.
+  - type: input
+    id: version
+    attributes:
+      label: ovpull version
+      description: The output of `ovpull --version`.
+      placeholder: ovpull 1.4.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [macOS, Linux, Windows, WSL]
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python
+      description: The output of `python --version` (the interpreter that runs ovpull).
+      placeholder: Python 3.12.4
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: Route
+      options: [git (project link + token), zip (read link, no account), not sure]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran and the full output. Replace any token with `olp_***`.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+    validations:
+      required: true

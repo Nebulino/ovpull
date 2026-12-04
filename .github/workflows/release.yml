@@ -1,0 +1,76 @@
+name: release
+
+# Tag `vX.Y.Z` publishes to PyPI; tag `vX.Y.ZrcN` goes to TestPyPI instead, which
+# is the rehearsal. No API token anywhere: PyPI trusts this repository through
+# OIDC, so the only setup is a pending publisher on pypi.org/test.pypi.org naming
+# this repo, this workflow and the environment below.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: the tag must match ovpull.__version__
+        shell: bash
+        run: |
+          version=$(python -c "import ovpull; print(ovpull.__version__)")
+          tag="${GITHUB_REF_NAME#v}"
+          base="${tag%%rc*}"
+          if [ "$version" != "$base" ]; then
+            echo "tag $tag does not match ovpull.__version__ $version" >&2
+            exit 1
+          fi
+          echo "tag $tag -> ovpull $version"
+
+      - name: build
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  testpypi:
+    name: TestPyPI (rc tags)
+    needs: build
+    if: contains(github.ref_name, 'rc')
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    name: PyPI
+    needs: build
+    if: ${{ !contains(github.ref_name, 'rc') }}
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
