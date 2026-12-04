@@ -879,7 +879,8 @@ def install_command(directory: Path | None = None, overwrite: bool = False) -> d
             current = shim.read_text(encoding="utf-8", errors="replace")
             if str(me) not in current:
                 raise OvError(f"{shim} already exists and is not ours - remove it or pass --overwrite")
-        shim.write_text(payload, encoding="utf-8", newline="")
+        with shim.open("w", encoding="utf-8", newline="") as fh:   # CRLF: write_text's
+            fh.write(payload)                                     # newline= is 3.10+
     else:
         shim = target_dir / "ovpull"
         if shim.is_symlink() and shim.resolve() == me:
