@@ -212,6 +212,32 @@ def rev(dest: Path, spec: str) -> str:
     return run_git(["-C", str(dest), "rev-parse", spec]).stdout.strip()
 
 
+def current_branch(dest: Path, remote: str | None = None) -> str | None:
+    """The branch to sync with, best first: the upstream HEAD tracks (so a local
+    feature branch still pulls the branch it came from), the only branch the
+    remote offers, then the branch HEAD is on. Overleaf projects are not always
+    on `master`, and a local branch has no remote twin at all - assuming either
+    made every fetch fail with "couldn't find remote ref ..."."""
+    up = run_git(["-C", str(dest), "rev-parse", "--abbrev-ref", "--symbolic-full-name",
+                  "@{upstream}"], check=False)
+    tracked = up.stdout.strip()
+    if up.returncode == 0 and "/" in tracked:
+        return tracked.split("/", 1)[1]
+
+    p = run_git(["-C", str(dest), "rev-parse", "--abbrev-ref", "HEAD"], check=False)
+    here = p.stdout.strip()
+    if p.returncode or not here or here == "HEAD":
+        return None
+    if remote:
+        r = run_git(["-C", str(dest), "for-each-ref", "--format=%(refname:short)",
+                     f"refs/remotes/{remote}"], check=False)
+        offered = [b.split("/", 1)[1] for b in r.stdout.split()
+                   if "/" in b and not b.endswith("/HEAD")]
+        if here not in offered and len(offered) == 1:
+            return offered[0]                    # a local branch: sync the one it came from
+    return here
+
+
 def is_ancestor(dest: Path, older: str, newer: str) -> bool:
     return run_git(["-C", str(dest), "merge-base", "--is-ancestor", older, newer],
                    check=False).returncode == 0
@@ -886,7 +912,8 @@ def main(argv=None) -> int:
     ap.add_argument("--status", action="store_true", help="report local/remote state, change nothing")
     ap.add_argument("--zip", dest="force_zip", action="store_true", help="force the anonymous .zip route")
     ap.add_argument("--git", dest="force_git", action="store_true", help="force the git route")
-    ap.add_argument("-b", "--branch", default="master", help="Overleaf branch (default: master)")
+    ap.add_argument("-b", "--branch", default=None,
+                    help="Overleaf branch (default: the branch the project already uses)")
     ap.add_argument("-m", "--message", default=None, help="commit message for the sync commit")
     ap.add_argument("--user", default=os.environ.get("OVERLEAF_GIT_USER", "git"),
                     help="git username for git.overleaf.com (default: git)")
@@ -967,20 +994,29 @@ def main(argv=None) -> int:
         pid = info["project_id"]
         dest = Path(args.dest).expanduser() if args.dest else Path.cwd() / pid
 
+        def branch_of() -> str:
+            """-b, else the branch this copy syncs with, else Overleaf's old default."""
+            if args.branch:
+                return args.branch
+            known = remotes(dest)
+            remote = ("overleaf" if "overleaf" in known else
+                      next((n for n, u in known.items() if u.rstrip("/").endswith(pid)), None))
+            return current_branch(dest, remote) or "master"
+
         with Creds(token) as env:
             if not token and not args.quiet:
                 note("! no git token found: $OVERLEAF_GIT_TOKEN or ~/.config/ovpull/token\n"
                      "! the git route is an Overleaf premium feature - grabbing the token needs one")
             if args.status:
-                emit(git_status(dest, pid, args.branch, args.user, env))
+                emit(git_status(dest, pid, branch_of(), args.user, env))
                 return 0
             if args.update or (dest / ".git").exists():
-                result = git_pull(dest, pid, args.branch, args.user, env,
+                result = git_pull(dest, pid, branch_of(), args.user, env,
                                   push=args.push, message=args.message)
                 if args.launcher != "off":
                     result.update(_install_launcher_quietly(
                         dest, args.launcher_from, strict=args.launcher == "on", link=info["url"],
-                        project_id=pid, branch=args.branch, route="git"))
+                        project_id=pid, branch=branch_of(), route="git"))
                 emit(result)
                 return 0
             if args.push:
@@ -991,11 +1027,11 @@ def main(argv=None) -> int:
                 note(f"cloning {remote_url(pid, args.user)} -> {dest}")
             clone(pid, dest, args.user, env)
             result = {"route": "git", "action": "cloned", "dest": str(dest),
-                      "project_id": pid, "branch": args.branch}
+                      "project_id": pid, "branch": branch_of()}
             if args.launcher != "off":
                 result.update(_install_launcher_quietly(
                     dest, args.launcher_from, strict=args.launcher == "on", link=info["url"],
-                    project_id=pid, branch=args.branch, route="git"))
+                    project_id=pid, branch=branch_of(), route="git"))
             emit(result)
         return 0
     except OvError as exc:

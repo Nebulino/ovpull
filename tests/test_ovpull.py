@@ -354,6 +354,48 @@ os.environ["OVPULL_PYTHON"] = "/opt/forced/python"
 check("OVPULL_PYTHON wins over detection", ovpull.python_with_playwright() == "/opt/forced/python")
 del os.environ["OVPULL_PYTHON"]
 
+print("\n== default branch: a project on `main` is not on `master` ==")
+PID2 = "6970f8756ffc675a957579fc"
+main_origin = tmp / "mainorigin" / PID2
+main_origin.mkdir(parents=True)
+git("init", "--bare", "--initial-branch=main", str(main_origin))
+seedm = tmp / "seedmain"
+git("init", "--initial-branch=main", str(seedm))
+write(seedm / "paper.tex", "x\n")
+git("-C", str(seedm), "add", ".")
+git("-C", str(seedm), "-c", "user.email=a@b.c", "-c", "user.name=seed",
+    "commit", "-qm", "Overleaf: initial")
+git("-C", str(seedm), "remote", "add", "origin", str(main_origin))
+git("-C", str(seedm), "push", "-q", "origin", "main")
+saved_base = os.environ.get("OVPULL_GIT_BASE")
+os.environ["OVPULL_GIT_BASE"] = str(main_origin.parent)
+destm = tmp / "clonemain"
+with ovpull.Creds(None) as env:
+    ovpull.clone(PID2, destm, "git", env)
+check("current_branch reads the clone's branch",
+      ovpull.current_branch(destm) == "main", str(ovpull.current_branch(destm)))
+check("current_branch is None outside a repo",
+      ovpull.current_branch(tmp / "not-a-repo") is None)
+with ovpull.Creds(None) as env:
+    st = ovpull.git_pull(destm, PID2, ovpull.current_branch(destm) or "master", "git", env)
+check("sync works on a main-branch project", st["action"] == "up-to-date", str(st))
+assumed_wrong = False
+with ovpull.Creds(None) as env:
+    try:
+        ovpull.git_pull(destm, PID2, "master", "git", env)
+    except ovpull.OvError:
+        assumed_wrong = True
+check("...while assuming master still fails (the bug this guards)", assumed_wrong)
+git("-C", str(destm), "checkout", "-q", "-b", "feature")
+check("a local branch with no upstream syncs its base",
+      ovpull.current_branch(destm, "overleaf") == "main",
+      str(ovpull.current_branch(destm, "overleaf")))
+git("-C", str(destm), "checkout", "-q", "main")
+if saved_base is None:
+    del os.environ["OVPULL_GIT_BASE"]
+else:
+    os.environ["OVPULL_GIT_BASE"] = saved_base
+
 print("\n== token: a bare file or an .env ==")
 saved_tok = os.environ.pop("OVERLEAF_GIT_TOKEN", None)
 tok = tmp / "tok"

@@ -87,6 +87,10 @@ the project name with Overleaf's ` - Overleaf, Online LaTeX Editor` tail removed
 percent-escapes decoded (`%20` → space) and capped at 60 characters, cut on a word
 boundary — so a long thesis title does not turn into a 120-character folder.
 
+`-b/--branch` defaults to the branch the clone already tracks, so it only needs to
+be given to sync some other branch: current projects clone on `main`, older ones on
+`master`, and a local branch with no remote twin syncs the branch it came from.
+
 ## The token (git route only)
 
 Overleaf → *Account Settings → Git Integration → Generate token* (shown once).
