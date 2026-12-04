@@ -15,6 +15,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("OVPULL_WEB_BASE", "https://www.overleaf.com")
+# the suite must not depend on the machine's git identity: CI runners have none
+os.environ.setdefault("GIT_AUTHOR_NAME", "ovpull tests")
+os.environ.setdefault("GIT_AUTHOR_EMAIL", "tests@ovpull.invalid")
+os.environ.setdefault("GIT_COMMITTER_NAME", "ovpull tests")
+os.environ.setdefault("GIT_COMMITTER_EMAIL", "tests@ovpull.invalid")
 
 import ovpull  # noqa: E402
 

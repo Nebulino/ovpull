@@ -311,8 +311,13 @@ def git_pull(dest: Path, pid: str, branch: str, user: str, env: dict,
         merge = run_git(["-C", str(dest), "merge", "--no-edit", "-m", msg, tracking],
                         env=env, no_helper=bool(env), check=False)
         if merge.returncode != 0:
+            detail = (merge.stderr or merge.stdout).strip()
             run_git(["-C", str(dest), "merge", "--abort"], check=False)
-            raise OvError("merge conflicts - resolve them by hand, then push again")
+            real_conflict = "CONFLICT" in detail or "Automatic merge failed" in detail
+            raise OvError(
+                ("merge conflicts - resolve them by hand, then push again"
+                 if real_conflict else "git could not merge the two histories")
+                + (f"\n{detail}" if detail else ""))
         run_git(["-C", str(dest), "push", remote, f"HEAD:refs/heads/{branch}"],
                 env=env, no_helper=bool(env))
         result["action"] = "merged-and-pushed"
